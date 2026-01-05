@@ -1,0 +1,293 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== USER & AUTH ====================
+
+enum Role {
+  ADMIN
+  SUPERVISOR
+  TECHNICIAN
+}
+
+model User {
+  id          Int       @id @default(autoincrement())
+  email       String    @unique @db.VarChar(255)
+  password    String    @db.VarChar(255)
+  firstName   String    @db.VarChar(100)
+  lastName    String    @db.VarChar(100)
+  role        Role      @default(TECHNICIAN)
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  lastLoginAt DateTime?
+
+  // Relations
+  assignedTasks    Task[]            @relation("AssignedTo")
+  createdTasks     Task[]            @relation("CreatedBy")
+  taskComments     TaskComment[]
+  dashboardLayouts DashboardLayout[]
+  refreshTokens    RefreshToken[]
+
+  @@index([email])
+  @@index([role])
+}
+
+model RefreshToken {
+  id        Int      @id @default(autoincrement())
+  token     String   @unique @db.VarChar(500)
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  isRevoked Boolean  @default(false)
+
+  @@index([userId])
+  @@index([token])
+}
+
+// ==================== DATA HIERARCHY ====================
+
+model Sector {
+  id          Int       @id @default(autoincrement())
+  name        String    @db.VarChar(100)
+  description String?   @db.Text
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  machines Machine[]
+
+  @@index([name])
+}
+
+model Machine {
+  id           Int      @id @default(autoincrement())
+  sectorId     Int
+  sector       Sector   @relation(fields: [sectorId], references: [id], onDelete: Cascade)
+  name         String   @db.VarChar(100)
+  description  String?  @db.Text
+  location     String?  @db.VarChar(255)
+  serialNumber String?  @db.VarChar(100)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  sensors Sensor[]
+  tasks   Task[]
+
+  @@index([sectorId])
+  @@index([name])
+}
+
+enum DataType {
+  ANALOG
+  DIGITAL
+}
+
+model Sensor {
+  id          Int      @id @default(autoincrement())
+  machineId   Int
+  machine     Machine  @relation(fields: [machineId], references: [id], onDelete: Cascade)
+  name        String   @db.VarChar(100)
+  mqttTopic   String   @unique @db.VarChar(255)
+  dataType    DataType @default(ANALOG)
+  unit        String?  @db.VarChar(50)
+
+  // Alarm Thresholds (with hysteresis)
+  warningOn   Float? // Trigger warning if >= this value
+  warningOff  Float? // Clear warning if < this value
+  criticalOn  Float? // Trigger critical if >= this value
+  criticalOff Float? // Clear critical if < this value
+
+  // For digital sensors (optional)
+  normalState Boolean? @default(false)
+
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  sensorData       SensorData[]
+  alarms           Alarm[]
+  dashboardWidgets DashboardWidget[]
+
+  @@index([machineId])
+  @@index([mqttTopic])
+}
+
+// ==================== SENSOR DATA & ALARMS ====================
+
+model SensorData {
+  id        BigInt   @id @default(autoincrement())
+  sensorId  Int
+  sensor    Sensor   @relation(fields: [sensorId], references: [id], onDelete: Cascade)
+  value     Float
+  timestamp DateTime @default(now())
+
+  @@index([sensorId, timestamp])
+  @@index([timestamp])
+}
+
+enum AlarmType {
+  WARNING
+  CRITICAL
+}
+
+enum AlarmStatus {
+  ACTIVE
+  RESOLVED
+}
+
+model Alarm {
+  id             Int         @id @default(autoincrement())
+  sensorId       Int
+  sensor         Sensor      @relation(fields: [sensorId], references: [id], onDelete: Cascade)
+  type           AlarmType
+  status         AlarmStatus @default(ACTIVE)
+  triggerValue   Float
+  resolveValue   Float?
+  startTime      DateTime    @default(now())
+  resolveTime    DateTime?
+  durationMs     Int?
+  acknowledged   Boolean     @default(false)
+  acknowledgedAt DateTime?
+
+  @@index([sensorId])
+  @@index([status])
+  @@index([startTime])
+  @@index([type, status])
+}
+
+// ==================== MAINTENANCE & TASKS ====================
+
+enum TaskStatus {
+  PENDING
+  ON_PROGRESS
+  DONE
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+model Task {
+  id           Int          @id @default(autoincrement())
+  machineId    Int
+  machine      Machine      @relation(fields: [machineId], references: [id], onDelete: Cascade)
+  title        String       @db.VarChar(200)
+  description  String?      @db.Text
+  status       TaskStatus   @default(PENDING)
+  priority     TaskPriority @default(MEDIUM)
+
+  // Assignment
+  assignedToId Int?
+  assignedTo   User?        @relation("AssignedTo", fields: [assignedToId], references: [id])
+  createdById  Int
+  createdBy    User         @relation("CreatedBy", fields: [createdById], references: [id])
+
+  // Findings
+  finalFindings String? @db.Text
+
+  // Timestamps
+  dueDate     DateTime?
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  comments TaskComment[]
+
+  @@index([machineId])
+  @@index([assignedToId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model TaskComment {
+  id        Int      @id @default(autoincrement())
+  taskId    Int
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id])
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([taskId])
+  @@index([userId])
+}
+
+// ==================== MQTT SETTINGS ====================
+
+model MqttBrokerConfig {
+  id           Int      @id @default(autoincrement())
+  name         String   @db.VarChar(100)
+  host         String   @db.VarChar(255)
+  port         Int      @default(1883)
+  wsPort       Int?     @default(8083)
+  username     String?  @db.VarChar(255)
+  password     String?  @db.VarChar(255)
+  useTls       Boolean  @default(false)
+  clientId     String?  @db.VarChar(100)
+  keepAlive    Int      @default(60)
+  cleanSession Boolean  @default(true)
+  isActive     Boolean  @default(true)
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([isDefault])
+}
+
+// ==================== DASHBOARD ====================
+
+model DashboardLayout {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String   @db.VarChar(100)
+  isDefault  Boolean  @default(false)
+  layoutJson Json
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  widgets DashboardWidget[]
+
+  @@index([userId])
+}
+
+enum WidgetType {
+  LINE_GRAPH
+  NUMERICAL_BOX
+  GAUGE
+}
+
+model DashboardWidget {
+  id           Int             @id @default(autoincrement())
+  layoutId     Int
+  layout       DashboardLayout @relation(fields: [layoutId], references: [id], onDelete: Cascade)
+  sensorId     Int?
+  sensor       Sensor?         @relation(fields: [sensorId], references: [id])
+  type         WidgetType
+  title        String          @db.VarChar(100)
+  configJson   Json?
+  gridPosition Json
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  @@index([layoutId])
+  @@index([sensorId])
+}

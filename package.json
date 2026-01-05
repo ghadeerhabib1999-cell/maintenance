@@ -1,0 +1,28 @@
+{
+  "name": "mqtt-maintenance-platform",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:backend": "npm run dev -w @maintenance/backend",
+    "dev:frontend": "npm run dev -w @maintenance/frontend",
+    "build": "npm run build -w @maintenance/shared && npm run build -w @maintenance/backend && npm run build -w @maintenance/frontend",
+    "build:backend": "npm run build -w @maintenance/backend",
+    "build:frontend": "npm run build -w @maintenance/frontend",
+    "db:migrate": "npm run db:migrate -w @maintenance/backend",
+    "db:push": "npm run db:push -w @maintenance/backend",
+    "db:studio": "npm run db:studio -w @maintenance/backend",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "typescript": "^5.3.3"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
